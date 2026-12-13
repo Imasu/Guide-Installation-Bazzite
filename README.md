@@ -139,7 +139,7 @@ Modification du fichier de configuration `/etc/nanorc` :
 ## Setup des applications
 
 ### Dans une distrobox (cf. infra pour l'installation)
-- Brave Browser : en remplacement de Firefox pour son meilleur filtrage de publicité. Par contre nécessite une installation dans une distrobox pour garantir le fonctionnement natif du sandboxing interne
+- Brave Browser : en remplacement de Firefox pour son meilleur filtrage de publicité. Installation dans une distrobox pour garantir le fonctionnement natif du sandboxing interne (pour davantage de sécurité)
 
 #### Configuration dans la distrobox  
   Installation de Brave-browser avec ses dépendances:  
@@ -249,6 +249,23 @@ flatpak install system simplescan pylux solaar onlyoffice Betterbird
 pylux = permet de jouer à la PS5 à distance, flatpak plus léger que chiaki-ng.  
 digiKam = gestionnaire de photos.  
 solaar = gestionnaire de périphériques Logitech.  
+<br>
+Brave-browser : nécessité de modifier les variables d'environnement pour permettre le décodage matériel sur GPU des video et permettre un affichage plus petit de  l'interface  
+```
+flatpak override --system \
+  --env=LIBVA_DRIVER_NAME=nvidia \
+  --env=NVD_BACKEND=direct \
+  com.brave.Browser
+
+mkdir -p ~/.var/app/com.brave.Browser/config
+
+cat > ~/.var/app/com.brave.Browser/config/brave-flags.conf <<'EOF'
+--ozone-platform=wayland 
+--force-device-scale-factor=0.85 
+--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiOnNvidiaGPUs
+EOF
+```
+
 <br><br>
 
 
