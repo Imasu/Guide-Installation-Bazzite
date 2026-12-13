@@ -138,6 +138,90 @@ Modification du fichier de configuration `/etc/nanorc` :
 <br><br><br>
 ## Setup des applications
 
+### Dans une distrobox (cf. infra pour l'installation)
+- Brave Browser : en remplacement de Firefox pour son meilleur filtrage de publicité. Par contre nécessite une installation dans une distrobox pour garantir le fonctionnement natif du sandboxing interne
+
+#### Configuration dans la distrobox  
+  Installation de Brave-browser avec ses dépendances:  
+```
+sudo dnf install brave-browser gstreamer1-plugins-bad-free-libs
+```
+  La distrobox, même avec le paramètre --nvidia ne vient pas avec la capacité à utiliser la carte graphique, et donc l'accélération matérielle ne sera pas active -> utiliser le fichier de log produit par `brave://gpu/` dans Claude IA pour déterminer ce qu'il manque.  
+  A la fin du processus, dans la distrobox, créer un launcher avec ce code & paramètres:  
+```
+sudo tee ~/.local/bin/brave-nvidia >/dev/null <<'EOF'
+#!/bin/sh
+export LIBVA_DRIVER_NAME=nvidia
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/host/run/dbus/system_bus_socket
+exec /usr/bin/brave-browser-stable \
+  --enable-features=AcceleratedVideoDecodeLinuxGL,VaapiOnNvidiaGPUs \
+  --force-device-scale-factor=0.85 \
+  --ignore-gpu-blocklist --use-gl=angle --use-angle=gl "$@"
+EOF
+```
+puis  
+```
+sudo chmod +x ~/.local/bin/brave-nvidia
+distrobox-export --app brave
+```
+
+#### Configuration sur l'hôte  
+  Modifier le fichier de lancement dans le système hôte `$HOME/.local/share/applications/*brave*.desktop` pour remplacer la chaine de lancement par (peut s'effectuer par le gestionnaire du menu de KDE):  
+```
+-n brave-box-FedoraOS -- $HOME/.containers-home/brave-box-FedoraOS/.local/bin/brave-nvidia %U
+```
+
+  Créer un daemon pour mettre à jour à chaque ouverture de session la distrobox. Créer le fichier `installer-maj-brave-box.sh` avec ce code:  
+```
+#!/usr/bin/env bash
+# Met à jour la distrobox à chaque ouverture de session (systemd utilisateur).
+# À lancer une seule fois, SANS sudo.
+set -euo pipefail
+
+BOX="brave-box-FedoraOS"
+NOM="maj-brave-box"
+DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+
+mkdir -p "$DIR"
+
+cat > "$DIR/$NOM.service" <<EOF
+[Unit]
+Description=Mise à jour de la distrobox $BOX
+
+[Service]
+Type=oneshot
+# Attend le réseau (10 s maximum)
+ExecStartPre=-/usr/bin/nm-online -q -t 10
+ExecStart=/usr/bin/distrobox upgrade $BOX
+TimeoutStartSec=10min
+EOF
+
+cat > "$DIR/$NOM.timer" <<EOF
+[Unit]
+Description=Mise à jour de $BOX après l'ouverture de session
+
+[Timer]
+OnStartupSec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable --now "$NOM.timer"
+
+echo "Installé. Suivi : journalctl --user -u $NOM.service -f"
+```
+puis l'exécuter avec  
+```
+bash installer-maj-brave-box.sh
+```
+pour vérifier qu'il est bien pris en compte:  
+```
+systemctl --user list-timers maj-brave-box.timer
+journalctl --user -u maj-brave-box.service
+```
+
 ### Flatpak
 #### Quelques commandes:  
 - Liste les sessions `flatpak remotes`  
@@ -160,8 +244,9 @@ Accélaration GPU : enable
 #### Applications utilisées  
 A installer sur la session System pour éviter les doublons des packages de base et gagner de la place:  
 ```
-flatpak install system vivaldi simplescan solaar onlyoffice Betterbird
+flatpak install system simplescan pylux solaar onlyoffice Betterbird
 ```
+pylux = permet de jouer à la PS5 à distance, flatpak plus léger que chiaki-ng.  
 digiKam = gestionnaire de photos.  
 solaar = gestionnaire de périphériques Logitech.  
 <br><br>
@@ -174,7 +259,7 @@ Créer un répertoire `~/.AppImages` pour les stocker.
 
 #### Applications utilisées  
 - Cider (acheté via [itch.io](https://itch.io))  
-- Chiaki-ng: [releases](https://github.com/streetpea/chiaki-ng/releases) (le flatpak génère trop d'entrées obsolètes ou en doublon)  
+- Chiaki-ng: [releases](https://github.com/streetpea/chiaki-ng/releases) (le flatpak génère trop d'entrées obsolètes ou en doublon, mais l'appImage bugue...)  
 <br><br>
 
 
@@ -361,9 +446,9 @@ Distributions testées et fonctionnelles (wayland):
 - Archlinux : --image quay.io/toolbx/arch-toolbox:latest,  
 <br>
 
-Exemples avec implémentation du driver nvidia et une isolation renforcée (--unshare-all --init). Attention au répertoire pour le dossier $HOME du conteneur  
+Exemples avec implémentation du driver nvidia. Attention au répertoire pour le dossier $HOME du conteneur  
 ```
-distrobox create --image quay.io/fedora/fedora-toolbox:latest --name <Name>-FedoraOS --nvidia --unshare-all --home /home/$USER/.containers-home/<Name>-FedoraOS
+distrobox create --image quay.io/fedora/fedora-toolbox:latest --name <Name>-FedoraOS --nvidia --home /home/$USER/.containers-home/<Name>-FedoraOS
 ```
 
 ### Paramétrage du container
@@ -378,7 +463,11 @@ xhost +si:localuser:$(whoami)
 ```
 <br>
 
-#### Paquets à installer
+### Fonctionnement général
+La distrobox créée avec l'option --nvidia a bien accès aux pilotes et à la carte mais ne l'exploite pas forcément. Il est nécessaire de vérifier les sorties de log des applications utilisées pour vérifier avec une IA si des packages supplémentaires sont nécessaires.  
+<br>
+
+#### Paquets à installer pour un environnement de développement
 Installation des paquets essentiels : nano, git...  
 Sous FEDORA:  
 ```
@@ -388,7 +477,7 @@ Sous FEDORA:
 - `gcc` : outil de compilation  
 - `git` : configuration comme guide supra  
    Rappel, dans les projets, pour éviter la synchronisation de certains fichiers ou répertoires, créer un fichier `.gitignore` avec les paramètrages nécessaires.  
-- `chromium` : requis pour disposer des librairies graphiques et pour qu'un navigateur soit actif sur le conteneur (nécessaire par exemple pour la documentation des programmes Rust)  
+- `chromium` : requis pour disposer des librairies graphiques et pour qu'un navigateur soit actif sur le conteneur (nécessaire par exemple pour la documentation des programmes Rust); se référer à l'installation de Brave pour l'accélération matérielle dans la distrobox.  
 
 Optionnel:
 - Configuration de `nano` en suivant le guide supra.
